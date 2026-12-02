@@ -67,14 +67,11 @@ def test_add_duplicate_raises(repo):
     with pytest.raises(JobAlreadyExistsError):
         repo.add(job)
 
-def test_sqlite_add_rejects_duplicate_url():
-    repo = SqliteJobRepository(":memory:")
-    try:
-        repo.add(make_job(id="job-1", url="https://example.com/same"))
-        with pytest.raises(JobAlreadyExistsError):
-            repo.add(make_job(id="job-2", url="https://example.com/same"))
-    finally:
-        repo.close()
+def test_add_duplicate_url_raises(repo):
+    repo.add(make_job(id="job-1", url="https://example.com/same"))
+    with pytest.raises(JobAlreadyExistsError) as caught:
+        repo.add(make_job(id="job-2", url="https://example.com/same"))
+    assert caught.value.job_id == "job-1"
 
 # list
 def test_list_empty(repo):

@@ -50,8 +50,8 @@ def add_job(
     title: str = typer.Option(..., "--title"),
     url: str = typer.Option(..., "--url"),
     org_id: str = typer.Option(..., "--org-id"),
-    seniority: Seniority = typer.Option(..., "--seniority"),
-    workmode: WorkMode = typer.Option(..., "--workmode"),
+    seniority: Seniority = typer.Option(..., "--seniority", case_sensitive=False),
+    workmode: WorkMode = typer.Option(..., "--workmode", case_sensitive=False),
     location: str | None = typer.Option(None, "--location"),
     source: str | None = typer.Option(None, "--source"),
     description: str | None = typer.Option(None, "--description"),
@@ -124,7 +124,7 @@ def apply(
 @app.command("advance")
 def advance(
     app_id: str = typer.Argument(..., help="Application id"),
-    status: Status = typer.Option(..., "--status"),
+    status: Status = typer.Option(..., "--status", case_sensitive=False),
 ) -> None:
     """Move an application to the next status."""
     with _service() as service:

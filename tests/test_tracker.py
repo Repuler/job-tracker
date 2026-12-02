@@ -65,6 +65,17 @@ class _FailingAdd:
         return getattr(self._inner, name)
 
 
+class _FailingDelete:
+    def __init__(self, inner):
+        self._inner = inner
+
+    def delete(self, job_id):
+        raise RuntimeError(f"delete failed for {job_id}")
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
 def test_add_job_creates_a_saved_application(service):
     created = service.add_job(_job())
     application = service.application_repository.get(created["app_id"])
@@ -82,6 +93,18 @@ def test_add_job_rejects_duplicate_url_past_the_list_page(service):
     assert all(job.url != original for job in service.job_repository.list())
     with pytest.raises(JobAlreadyExistsError):
         service.add_job(_job(url=original))
+
+
+def test_add_job_keeps_the_insert_error_when_cleanup_fails(repos):
+    jobs, applications = repos
+    tracker = TrackerService(
+        job_repository=_FailingDelete(jobs),
+        application_repository=_FailingAdd(applications),
+    )
+    with pytest.raises(RuntimeError, match="disk full") as caught:
+        tracker.add_job(_job())
+    assert caught.value.__cause__ is None
+    assert any("delete failed" in note for note in caught.value.__notes__)
 
 
 def test_add_job_removes_the_job_when_the_application_cannot_be_saved(repos):

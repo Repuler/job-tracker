@@ -15,6 +15,12 @@ def _value(output: str, key: str) -> str:
     raise AssertionError(output)
 
 
+def _apply(app_id: str, resume: str = "resumes/acme.pdf"):
+    result = runner.invoke(app, ["apply", app_id, "--resume", resume])
+    assert result.exit_code == 0, result.output
+    return result
+
+
 def _add_job(url: str = "https://example.com/jobs/1") -> dict[str, str]:
     result = runner.invoke(
         app,
@@ -85,11 +91,7 @@ def test_apply_sets_resume_and_status(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     created = _add_job()
 
-    applied = runner.invoke(
-        app,
-        ["apply", created["app_id"], "--resume", "resumes/acme.pdf"],
-    )
-    assert applied.exit_code == 0, applied.output
+    applied = _apply(created["app_id"])
     assert _value(applied.output, "status") == "applied"
     assert _value(applied.output, "resume_path") == "resumes/acme.pdf"
 
@@ -97,11 +99,7 @@ def test_apply_sets_resume_and_status(tmp_path, monkeypatch):
 def test_advance_moves_status(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     created = _add_job()
-    applied = runner.invoke(
-        app,
-        ["apply", created["app_id"], "--resume", "resumes/acme.pdf"],
-    )
-    assert applied.exit_code == 0, applied.output
+    _apply(created["app_id"])
 
     interviewing = runner.invoke(
         app,
@@ -114,11 +112,7 @@ def test_advance_moves_status(tmp_path, monkeypatch):
 def test_pipeline_shows_the_job_under_its_status(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     created = _add_job()
-    applied = runner.invoke(
-        app,
-        ["apply", created["app_id"], "--resume", "resumes/acme.pdf"],
-    )
-    assert applied.exit_code == 0, applied.output
+    _apply(created["app_id"])
     interviewing = runner.invoke(
         app,
         ["advance", created["app_id"], "--status", "interviewing"],
@@ -174,6 +168,36 @@ def test_apply_missing_application(tmp_path, monkeypatch):
     result = runner.invoke(app, ["apply", "missing", "--resume", "resumes/acme.pdf"])
     assert result.exit_code == 1
     assert "Application missing not found" in result.output
+
+
+def test_enum_options_accept_mixed_case(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    created = runner.invoke(
+        app,
+        [
+            "add-job",
+            "--title",
+            "Software Engineer",
+            "--url",
+            "https://example.com/jobs/1",
+            "--org-id",
+            "org-1",
+            "--seniority",
+            "Senior",
+            "--workmode",
+            "REMOTE",
+        ],
+    )
+    assert created.exit_code == 0, created.output
+    app_id = _value(created.output, "app_id")
+    _apply(app_id)
+    advanced = runner.invoke(app, ["advance", app_id, "--status", "Interviewing"])
+    assert advanced.exit_code == 0, advanced.output
+    assert _value(advanced.output, "status") == "interviewing"
+
+    listed = runner.invoke(app, ["list"])
+    assert "senior" in listed.output
+    assert "remote" in listed.output
 
 
 def test_add_job_rejects_unknown_seniority(tmp_path, monkeypatch):

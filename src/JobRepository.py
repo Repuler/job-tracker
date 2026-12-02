@@ -129,6 +129,10 @@ class SqliteJobRepository(JobRepository):
                 self._to_row(job),
             )
         except sqlite3.IntegrityError as exc:
+            self._conn.rollback()
+            existing = self.find_by_url(job.url)
+            if existing is not None:
+                raise JobAlreadyExistsError(existing.id) from exc
             raise JobAlreadyExistsError(job.id) from exc
         self._conn.commit()
         return job.id
@@ -201,6 +205,9 @@ class InMemoryJobRepository(JobRepository):
         job = Job(**job.__dict__)
         if job.id in self._jobs:
             raise JobAlreadyExistsError(job.id)
+        existing = self.find_by_url(job.url)
+        if existing is not None:
+            raise JobAlreadyExistsError(existing.id)
         self._jobs[job.id] = job
         return job.id
 

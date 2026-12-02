@@ -24,6 +24,8 @@ from src.ApplicationRepository import (
     AppNotFoundError,
 )
 
+PAGE_SIZE = 100
+
 
 @dataclass(frozen=True)
 class PipelineRow:
@@ -67,7 +69,7 @@ class TrackerService:
             try:
                 self.job_repository.delete(job_id)
             except Exception as cleanup_error:
-                raise exc from cleanup_error
+                exc.add_note(f"Also failed to delete job {job_id}: {cleanup_error}")
             raise
         return {"job_id": job_id, "app_id": app_id}
 
@@ -160,15 +162,14 @@ class TrackerService:
             )
         return grouped
 
-    def _each_application(self) -> list[Application]:
-        applications: list[Application] = []
+    def _each_application(self):
         offset = 0
         while True:
-            batch = self.application_repository.list(limit=100, offset=offset)
-            applications.extend(batch)
-            if len(batch) < 100:
-                return applications
-            offset += 100
+            batch = self.application_repository.list(limit=PAGE_SIZE, offset=offset)
+            yield from batch
+            if len(batch) < PAGE_SIZE:
+                return
+            offset += PAGE_SIZE
 
     def _job_or_none(self, job_id: str) -> Job | None:
         try:
