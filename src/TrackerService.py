@@ -4,7 +4,7 @@
 # apply
 # advance
 # pipeline
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from fastapi import APIRouter
 from fastapi.exceptions import HTTPException
@@ -23,6 +23,15 @@ from src.ApplicationRepository import (
     ApplicationRepository,
     AppNotFoundError,
 )
+
+
+@dataclass(frozen=True)
+class PipelineRow:
+    app_id: str
+    job_id: str
+    title: str | None
+    url: str | None
+    resume_path: str | None
 
 
 class TrackerService:
@@ -48,11 +57,18 @@ class TrackerService:
         self.router.add_api_route("/applications/{app_id}/advance", self.advance_application, methods=["POST"])
 
     def add_job(self, job: JobInput) -> dict[str, str]:
-        for existing in self.job_repository.list():
-            if existing.url == job.url:
-                raise JobAlreadyExistsError(existing.id)
+        existing = self.job_repository.find_by_url(job.url)
+        if existing is not None:
+            raise JobAlreadyExistsError(existing.id)
         job_id = self.job_repository.add(job)
-        app_id = self.application_repository.add(ApplicationInput(job_id=job_id))
+        try:
+            app_id = self.application_repository.add(ApplicationInput(job_id=job_id))
+        except Exception as exc:
+            try:
+                self.job_repository.delete(job_id)
+            except Exception as cleanup_error:
+                raise exc from cleanup_error
+            raise
         return {"job_id": job_id, "app_id": app_id}
 
     def _post_job(self, job: JobInput):
@@ -89,11 +105,7 @@ class TrackerService:
             raise HTTPException(status_code=500, detail=str(e))
 
     def apply(self, app_id: str, resume_path: str) -> Application:
-        application = replace(self.application_repository.get(app_id))
-        application.resume_path = resume_path
-        application.advance_to(Status.APPLIED)
-        self.application_repository.update(application)
-        return application
+        return self._transition(app_id, Status.APPLIED, resume_path=resume_path)
 
     def apply_to_job(self, app_id, resume: Resume):
         try:
@@ -106,8 +118,22 @@ class TrackerService:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     def advance(self, app_id: str, status: Status) -> Application:
-        self.application_repository.advance_to(app_id, status)
-        return self.application_repository.get(app_id)
+        return self._transition(app_id, status)
+
+    def _transition(
+        self,
+        app_id: str,
+        status: Status,
+        resume_path: str | None = None,
+    ) -> Application:
+        # In-memory get returns the stored object. Copy first so a rejected
+        # transition does not change the saved application.
+        application = replace(self.application_repository.get(app_id))
+        if resume_path is not None:
+            application.resume_path = resume_path
+        application.advance_to(status)
+        self.application_repository.update(application)
+        return application
 
     def advance_application(self, app_id: str, status: Status):
         try:
@@ -119,18 +145,33 @@ class TrackerService:
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    def pipeline(self) -> dict[Status, list[dict]]:
-        jobs = {job.id: job for job in self.find_jobs()}
-        grouped: dict[Status, list[dict]] = {status: [] for status in Status}
-        for application in self.application_repository.list():
-            job = jobs.get(application.job_id)
+    def pipeline(self) -> dict[Status, list[PipelineRow]]:
+        grouped: dict[Status, list[PipelineRow]] = {status: [] for status in Status}
+        for application in self._each_application():
+            job = self._job_or_none(application.job_id)
             grouped[application.status].append(
-                {
-                    "app_id": application.id,
-                    "job_id": application.job_id,
-                    "title": None if job is None else job.title,
-                    "url": None if job is None else job.url,
-                    "resume_path": application.resume_path,
-                }
+                PipelineRow(
+                    app_id=application.id,
+                    job_id=application.job_id,
+                    title=None if job is None else job.title,
+                    url=None if job is None else job.url,
+                    resume_path=application.resume_path,
+                )
             )
         return grouped
+
+    def _each_application(self) -> list[Application]:
+        applications: list[Application] = []
+        offset = 0
+        while True:
+            batch = self.application_repository.list(limit=100, offset=offset)
+            applications.extend(batch)
+            if len(batch) < 100:
+                return applications
+            offset += 100
+
+    def _job_or_none(self, job_id: str) -> Job | None:
+        try:
+            return self.job_repository.get(job_id)
+        except JobNotFoundError:
+            return None

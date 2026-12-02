@@ -32,6 +32,10 @@ class JobRepository(ABC):
         ...
 
     @abstractmethod
+    def find_by_url(self, url: str) -> Job | None:
+        ...
+
+    @abstractmethod
     def update(self, job: Job) -> None:
         ...
 
@@ -54,7 +58,7 @@ class SqliteJobRepository(JobRepository):
             CREATE TABLE IF NOT EXISTS jobs (
                 id TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
-                url TEXT NOT NULL,
+                url TEXT NOT NULL UNIQUE,
                 org_id TEXT NOT NULL,
                 seniority TEXT,
                 work_mode TEXT,
@@ -139,6 +143,15 @@ class SqliteJobRepository(JobRepository):
             raise JobNotFoundError(job_id)
         return self._from_row(row)
 
+    def find_by_url(self, url: str) -> Job | None:
+        row = self._conn.execute(
+            "SELECT * FROM jobs WHERE url = ?",
+            (url,),
+        ).fetchone()
+        if row is None:
+            return None
+        return self._from_row(row)
+
     def list(self, limit: int = 100, offset: int = 0) -> list[Job]:
         # SELECT * FROM jobs  -> [_from_row(r) for r in rows]
         rows = self._conn.execute(
@@ -196,6 +209,12 @@ class InMemoryJobRepository(JobRepository):
             return self._jobs[job_id]
         except KeyError:
             raise JobNotFoundError(job_id)
+
+    def find_by_url(self, url: str) -> Job | None:
+        for job in self._jobs.values():
+            if job.url == url:
+                return job
+        return None
 
     def list(self, limit: int = 100, offset: int = 0) -> list[Job]:
         def _job_sort_key(job: Job) -> tuple:

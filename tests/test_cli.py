@@ -56,11 +56,9 @@ def test_help_lists_tracker_commands():
         assert name in result.output
 
 
-def test_add_list_apply_advance_and_pipeline(tmp_path, monkeypatch):
+def test_list_shows_the_added_job(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     created = _add_job()
-    assert (tmp_path / "jobs.db").exists()
-    assert not (tmp_path / "applications.db").exists()
 
     listed = runner.invoke(app, ["list"])
     assert listed.exit_code == 0
@@ -69,10 +67,23 @@ def test_add_list_apply_advance_and_pipeline(tmp_path, monkeypatch):
     assert "entry" in listed.output
     assert "remote" in listed.output
 
-    saved = runner.invoke(app, ["pipeline"])
-    assert saved.exit_code == 0
-    assert "saved" in saved.output
-    assert created["app_id"] in saved.output.split("applied")[0]
+
+def test_new_job_starts_in_saved(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    created = _add_job()
+    assert (tmp_path / "jobs.db").exists()
+    assert not (tmp_path / "applications.db").exists()
+
+    board = runner.invoke(app, ["pipeline"])
+    assert board.exit_code == 0
+    saved, applied = board.output.split("applied", 1)
+    assert created["app_id"] in saved
+    assert created["app_id"] not in applied
+
+
+def test_apply_sets_resume_and_status(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    created = _add_job()
 
     applied = runner.invoke(
         app,
@@ -82,12 +93,37 @@ def test_add_list_apply_advance_and_pipeline(tmp_path, monkeypatch):
     assert _value(applied.output, "status") == "applied"
     assert _value(applied.output, "resume_path") == "resumes/acme.pdf"
 
+
+def test_advance_moves_status(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    created = _add_job()
+    applied = runner.invoke(
+        app,
+        ["apply", created["app_id"], "--resume", "resumes/acme.pdf"],
+    )
+    assert applied.exit_code == 0, applied.output
+
     interviewing = runner.invoke(
         app,
         ["advance", created["app_id"], "--status", "interviewing"],
     )
     assert interviewing.exit_code == 0, interviewing.output
     assert _value(interviewing.output, "status") == "interviewing"
+
+
+def test_pipeline_shows_the_job_under_its_status(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    created = _add_job()
+    applied = runner.invoke(
+        app,
+        ["apply", created["app_id"], "--resume", "resumes/acme.pdf"],
+    )
+    assert applied.exit_code == 0, applied.output
+    interviewing = runner.invoke(
+        app,
+        ["advance", created["app_id"], "--status", "interviewing"],
+    )
+    assert interviewing.exit_code == 0, interviewing.output
 
     board = runner.invoke(app, ["pipeline"])
     assert board.exit_code == 0

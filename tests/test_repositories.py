@@ -47,6 +47,16 @@ def test_add_then_get_returns_equal_job(repo):
     job2 = get_job.get_details()
     for i in range(len(job1)):
         assert job2[i] == job1[i]
+def test_find_by_url_returns_the_job(repo):
+    job = make_job(url="https://example.com/jobs/unique")
+    repo.add(job)
+    found = repo.find_by_url(job.url)
+    assert found is not None
+    assert found.id == job.id
+
+def test_find_by_url_missing_returns_none(repo):
+    assert repo.find_by_url("https://example.com/missing") is None
+
 def test_get_missing_raises(repo):
     with pytest.raises(JobNotFoundError):
         job_id = 'missing'
@@ -57,15 +67,24 @@ def test_add_duplicate_raises(repo):
     with pytest.raises(JobAlreadyExistsError):
         repo.add(job)
 
+def test_sqlite_add_rejects_duplicate_url():
+    repo = SqliteJobRepository(":memory:")
+    try:
+        repo.add(make_job(id="job-1", url="https://example.com/same"))
+        with pytest.raises(JobAlreadyExistsError):
+            repo.add(make_job(id="job-2", url="https://example.com/same"))
+    finally:
+        repo.close()
+
 # list
 def test_list_empty(repo):
     jobs = repo.list()
     assert len(jobs) == 0
 def test_list_respects_limit_and_offset(repo):
     # Create three mock jobs with unique IDs
-    job1 = make_job()
-    job2 = make_job(id="job-xyz-2", title="Backend Developer")
-    job3 = make_job(id="job-xyz-3", title="Frontend Developer")
+    job1 = make_job(url="https://example.com/jobs/1")
+    job2 = make_job(id="job-xyz-2", title="Backend Developer", url="https://example.com/jobs/2")
+    job3 = make_job(id="job-xyz-3", title="Frontend Developer", url="https://example.com/jobs/3")
 
     repo.add(job1)
     repo.add(job2)

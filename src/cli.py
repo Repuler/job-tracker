@@ -5,6 +5,7 @@ This module is the only place that builds SqliteJobRepository("jobs.db").
 
 from contextlib import contextmanager
 from datetime import datetime
+from typing import NoReturn
 
 import typer
 
@@ -30,14 +31,6 @@ def _service():
         applications.close()
 
 
-def _enum(enum_cls, value: str):
-    try:
-        return enum_cls(value.strip().lower())
-    except ValueError as exc:
-        choices = ", ".join(member.value for member in enum_cls)
-        raise typer.BadParameter(f"choose from {choices}") from exc
-
-
 def _posted_at(value: str | None) -> datetime | None:
     if value is None:
         return None
@@ -47,7 +40,7 @@ def _posted_at(value: str | None) -> datetime | None:
         raise typer.BadParameter("use an ISO date, for example 2026-11-10") from exc
 
 
-def _reject(exc: Exception) -> None:
+def _reject(exc: Exception) -> NoReturn:
     typer.echo(str(exc), err=True)
     raise typer.Exit(code=1) from exc
 
@@ -57,8 +50,8 @@ def add_job(
     title: str = typer.Option(..., "--title"),
     url: str = typer.Option(..., "--url"),
     org_id: str = typer.Option(..., "--org-id"),
-    seniority: str = typer.Option(..., "--seniority", help="entry, mid, or senior"),
-    workmode: str = typer.Option(..., "--workmode", help="onsite, hybrid, or remote"),
+    seniority: Seniority = typer.Option(..., "--seniority"),
+    workmode: WorkMode = typer.Option(..., "--workmode"),
     location: str | None = typer.Option(None, "--location"),
     source: str | None = typer.Option(None, "--source"),
     description: str | None = typer.Option(None, "--description"),
@@ -71,8 +64,8 @@ def add_job(
         title=title,
         url=url,
         org_id=org_id,
-        seniority=_enum(Seniority, seniority),
-        workmode=_enum(WorkMode, workmode),
+        seniority=seniority,
+        workmode=workmode,
         location=location,
         source=source,
         description=description,
@@ -131,13 +124,12 @@ def apply(
 @app.command("advance")
 def advance(
     app_id: str = typer.Argument(..., help="Application id"),
-    status: str = typer.Option(..., "--status"),
+    status: Status = typer.Option(..., "--status"),
 ) -> None:
     """Move an application to the next status."""
-    next_status = _enum(Status, status)
     with _service() as service:
         try:
-            application = service.advance(app_id, next_status)
+            application = service.advance(app_id, status)
         except (AppNotFoundError, InvalidTransitionError) as exc:
             _reject(exc)
     typer.echo(f"app_id={application.id}")
@@ -155,7 +147,7 @@ def pipeline() -> None:
             typer.echo("  (none)")
             continue
         for row in rows:
-            typer.echo(f"  {row['app_id']}\t{row['title'] or ''}\t{row['url'] or ''}")
+            typer.echo(f"  {row.app_id}\t{row.title or ''}\t{row.url or ''}")
 
 
 if __name__ == "__main__":
