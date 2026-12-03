@@ -53,7 +53,7 @@ class SqliteApplicationRepository(ApplicationRepository):
             CREATE TABLE IF NOT EXISTS applications (
                 id TEXT PRIMARY KEY,
                 job_id TEXT NOT NULL,
-                resume_path TEXT NOT NULL,
+                resume_path TEXT,
                 applied_at TEXT,
                 updated_at TEXT NOT NULL,
                 created_at TEXT NOT NULL,
