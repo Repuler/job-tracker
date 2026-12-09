@@ -4,6 +4,7 @@ from datetime import datetime
 from enum import Enum
 from uuid import uuid4
 from pathlib import Path
+from pydantic import BaseModel
 
 
 class Status(Enum):
@@ -45,6 +46,40 @@ def new_id() -> str:
     return str(uuid4())
 
 
+# Pydantic Models
+@dataclass
+class ApplicationInput(BaseModel):
+    job_id: str
+    resume_path: str | None = None
+
+@dataclass
+class JobInput(BaseModel):
+    title: str
+    url: str
+    org_id: str
+    seniority: Seniority
+    workmode: WorkMode
+    posted_at: datetime | None = None
+    salary_min: int | None = None
+    salary_max: int | None = None
+    source: str | None = None  # "LinkedIn", "Job Scout", etc.
+    location: str | None = None
+    description: str | None = None
+
+@dataclass
+class ResumeInput(BaseModel):
+    title: str
+    file_path: str
+
+@dataclass
+class OrgInput(BaseModel):
+    name: str
+    url: str
+    logo: str | None = None
+    mission: str | None = None
+
+
+# Dataclass Models
 @dataclass
 class Org:
     name: str
@@ -69,6 +104,25 @@ class Job:
     location: str | None = None
     description: str | None = None
 
+    @classmethod
+    def from_input(cls, input: JobInput) -> Job:
+        return cls(
+            title=input.title,
+            url=input.url,
+            org_id=input.org_id,
+            seniority=input.seniority,
+            workmode=input.workmode,
+        )
+
+    def to_input(self) -> JobInput:
+        return JobInput(
+            title=self.title,
+            url=self.url,
+            org_id=self.org_id,
+            seniority=self.seniority,
+            workmode=self.workmode,
+        )
+    
     def get_salary_range(self) -> str:
         if self.salary_min is None and self.salary_max is None:
             return "Not specified"
@@ -97,21 +151,6 @@ class Job:
 
     def get_org_data(self) -> Org:
         return self.org
-
-@dataclass
-class JobInput:
-    title: str
-    url: str
-    org_id: str
-    seniority: Seniority
-    workmode: WorkMode
-    posted_at: datetime | None = None
-    salary_min: int | None = None
-    salary_max: int | None = None
-    source: str | None = None  # "LinkedIn", "Job Scout", etc.
-    location: str | None = None
-    description: str | None = None
-
 
 @dataclass
 class Resume:
@@ -163,8 +202,3 @@ class Application:
             self.applied_at = datetime.now()
         self.status = new_status
         self.updated_at = datetime.now()
-
-@dataclass
-class ApplicationInput:
-    job_id: str
-    resume_path: str | None = None
